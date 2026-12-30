@@ -34,6 +34,7 @@
  ***********************************************************************************************************************
  */
 
+#include <algorithm>
 #include <stdexcept>
 
 #include <ros/ros.h>
@@ -61,6 +62,24 @@ constexpr char RWS_CONNECTION_ERROR_MESSAGE[]{"Failed to establish RWS connectio
  * \brief Time [s] to wait before trying to reconnect to a robot controller via RWS.
  */
 constexpr double RWS_RECONNECTION_WAIT_TIME{1.0};
+
+/**
+ * \brief Max time [s] to wait before trying to reconnect, when waiting indefinitely.
+ */
+constexpr double RWS_MAX_RECONNECTION_WAIT_TIME{60.0};
+
+/**
+ * \brief Sleeps in short steps, so that a shutdown is not held up until the launcher kills the node.
+ */
+void sleepWhileOk(const double seconds)
+{
+  const ros::WallTime end{ros::WallTime::now() + ros::WallDuration{seconds}};
+
+  while(ros::ok() && ros::WallTime::now() < end)
+  {
+    ros::WallDuration{0.2}.sleep();
+  }
+}
 }
 
 namespace abb
@@ -78,7 +97,7 @@ RobotControllerDescription establishRWSConnection(RWSManager& rws_manager,
                                                   const std::string& robot_controller_id,
                                                   const bool no_connection_timeout)
 {
-  ros::Duration reconnection_wait_time{RWS_RECONNECTION_WAIT_TIME};
+  double reconnection_wait_time{RWS_RECONNECTION_WAIT_TIME};
 
   unsigned int attempt{0};
 
@@ -97,13 +116,19 @@ RobotControllerDescription establishRWSConnection(RWSManager& rws_manager,
       }
       else
       {
-        ROS_WARN_STREAM_NAMED(ROS_LOG_INIT, RWS_CONNECTION_ERROR_MESSAGE << " (waiting indefinitely), reason: '" <<
-                                            exception.what() << "'");
+        ROS_WARN_STREAM_NAMED(ROS_LOG_INIT, RWS_CONNECTION_ERROR_MESSAGE << " (waiting indefinitely, next attempt in " <<
+                                            reconnection_wait_time << " s), reason: '" << exception.what() << "'");
       }
       ROS_ERROR_STREAM_NAMED(ROS_LOG_INIT, "Exception details: " << exception.what());
       ROS_ERROR_STREAM_NAMED(ROS_LOG_INIT, "Traceback: '" << boost::current_exception_diagnostic_information() << "'");
 
-      reconnection_wait_time.sleep();
+      sleepWhileOk(reconnection_wait_time);
+
+      // A controller that refuses sign-ins needs time to let old sessions expire, not more sign-ins.
+      if(no_connection_timeout)
+      {
+        reconnection_wait_time = std::min(2.0*reconnection_wait_time, RWS_MAX_RECONNECTION_WAIT_TIME);
+      }
     }
   }
 

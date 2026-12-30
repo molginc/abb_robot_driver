@@ -53,7 +53,8 @@ namespace utilities
  *
  * \param rws_manager for handling the RWS communication with the robot controller.
  * \param robot_controller_id for an identifier/nickname for the targeted robot controller.
- * \param no_connection_timeout indicator whether to wait indefinitely on the robot controller.
+ * \param no_connection_timeout indicator whether to wait indefinitely on the robot controller,
+ *                              with a growing pause between the attempts.
  *
  * \return RobotControllerDescription of the robot controller.
  *
